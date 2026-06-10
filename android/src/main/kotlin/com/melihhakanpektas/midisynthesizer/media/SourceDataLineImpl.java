@@ -203,10 +203,37 @@ public class SourceDataLineImpl implements SourceDataLine {
 
 	@Override
 	public int write(byte[] b, int off, int len) {
-		if(audioTrack != null){
-			return audioTrack.write(b, off, len);
+		if (audioTrack == null) {
+			return 0;
 		}
-		return 0;
+		int written = audioTrack.write(b, off, len);
+		if (written == AudioTrack.ERROR_DEAD_OBJECT) {
+			// The system audio server restarted or the output device went away
+			// (e.g. a Bluetooth switch). The track never recovers on its own and
+			// every further write fails, leaving the synth silent until the app
+			// restarts. Recreate the track and retry once.
+			written = recreateAudioTrack(b, off, len);
+		}
+		return written;
+	}
+
+	private int recreateAudioTrack(byte[] b, int off, int len) {
+		try {
+			audioTrack.release();
+		} catch (Exception ignored) {
+		}
+		audioTrack = null;
+		try {
+			if (bufferSize > 0) {
+				open(format, bufferSize);
+			} else {
+				open(format);
+			}
+			audioTrack.play();
+			return audioTrack.write(b, off, len);
+		} catch (Exception e) {
+			return 0;
+		}
 	}
 
 }
