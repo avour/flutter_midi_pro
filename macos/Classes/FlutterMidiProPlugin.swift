@@ -9,7 +9,7 @@ public class FlutterMidiProPlugin: NSObject, FlutterPlugin {
   var audioEngine = AVAudioEngine()
   var samplerNode = AVAudioUnitSampler()
   var tempFileURL = FileManager.default.temporaryDirectory.appendingPathComponent("temp.sf2")
-  
+
   public static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "flutter_midi_pro", binaryMessenger: registrar.messenger)
     let instance = FlutterMidiProPlugin()
@@ -17,12 +17,46 @@ public class FlutterMidiProPlugin: NSObject, FlutterPlugin {
   }
 
   public override init() {
+    super.init()
     audioEngine.attach(samplerNode)
-    audioEngine.connect(samplerNode, to: audioEngine.mainMixerNode, format:nil)
+    audioEngine.connect(samplerNode, to: audioEngine.mainMixerNode, format: nil)
     do {
         try audioEngine.start()
     } catch {
         print("Error starting audio engine: \(error.localizedDescription)")
+    }
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(handleConfigurationChange),
+      name: .AVAudioEngineConfigurationChange,
+      object: nil
+    )
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+  }
+
+  /// The engine is stopped by the system when the output configuration changes
+  /// (output device switched, sample rate changed). Restart it so playback
+  /// recovers instead of staying silent until the app restarts.
+  private func ensureEngineRunning() {
+    guard !audioEngine.isRunning else { return }
+    do {
+        try audioEngine.start()
+    } catch {
+        print("Error restarting audio engine: \(error.localizedDescription)")
+    }
+  }
+
+  @objc private func handleConfigurationChange(_ notification: Notification) {
+    guard (notification.object as? AVAudioEngine) === audioEngine else { return }
+    // The engine's node connections may carry a stale format after the change.
+    // Reconnect with the new output format, then restart.
+    DispatchQueue.main.async {
+        self.audioEngine.disconnectNodeOutput(self.samplerNode)
+        self.audioEngine.connect(self.samplerNode, to: self.audioEngine.mainMixerNode, format: nil)
+        self.ensureEngineRunning()
     }
   }
 
@@ -42,6 +76,7 @@ public class FlutterMidiProPlugin: NSObject, FlutterPlugin {
             print("Error writing temp file: \(error)")
             return
         }
+        ensureEngineRunning()
         do {
               // implementing an instrument from a soundfont into a samplerNode
             try samplerNode.loadSoundBankInstrument(at: tempFileURL, program: UInt8(instrumentIndex), bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB), bankLSB: UInt8(kAUSampler_DefaultBankLSB))
@@ -52,6 +87,7 @@ public class FlutterMidiProPlugin: NSObject, FlutterPlugin {
     case "loadInstrument":
         _arguments = call.arguments as! [String : Any];
         let instrumentIndex = _arguments["instrumentIndex"] as! Int
+        ensureEngineRunning()
         do {
               // implementing an instrument from a soundfont into a samplerNode
             try samplerNode.loadSoundBankInstrument(at: tempFileURL, program: UInt8(instrumentIndex), bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB), bankLSB: UInt8(kAUSampler_DefaultBankLSB))
@@ -63,6 +99,7 @@ public class FlutterMidiProPlugin: NSObject, FlutterPlugin {
         _arguments = call.arguments as! [String : Any];
         let note = UInt8(_arguments["note"] as! Int)
         let velocity = UInt8(_arguments["velocity"] as! Int)
+        ensureEngineRunning()
         samplerNode.startNote(note, withVelocity: velocity, onChannel: 0)
         result(nil)
     case "stopMidiNote":
