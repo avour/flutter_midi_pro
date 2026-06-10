@@ -93,10 +93,12 @@ public class FlutterMidiProPlugin: NSObject, FlutterPlugin {
 
   @objc private func handleConfigurationChange(_ notification: Notification) {
     guard (notification.object as? AVAudioEngine) === audioEngine else { return }
-    // Output route changed (headphones, Bluetooth, sample rate): the engine is
-    // stopped and its node connections may carry a stale format. Reconnect with
-    // the new output format, then restart.
     DispatchQueue.main.async {
+        // Benign configuration changes (e.g. another player nudging the shared
+        // session's format) leave the engine running. Touching the graph then
+        // would cut off every sounding note, so only act when the system
+        // actually stopped the engine (a disruptive route/sample-rate change).
+        guard !self.audioEngine.isRunning else { return }
         self.audioEngine.disconnectNodeOutput(self.samplerNode)
         self.audioEngine.connect(self.samplerNode, to: self.audioEngine.mainMixerNode, format: nil)
         self.ensureEngineRunning()
