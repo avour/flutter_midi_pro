@@ -13,7 +13,13 @@ public class FlutterMidiProPlugin: NSObject, FlutterPlugin {
   var lastInstrumentIndex = 0
 
   public static func register(with registrar: FlutterPluginRegistrar) {
-    let channel = FlutterMethodChannel(name: "flutter_midi_pro", binaryMessenger: registrar.messenger())
+    let taskQueue = registrar.messenger().makeBackgroundTaskQueue()
+    let channel = FlutterMethodChannel(
+      name: "flutter_midi_pro",
+      binaryMessenger: registrar.messenger(),
+      codec: FlutterStandardMethodCodec.sharedInstance(),
+      taskQueue: taskQueue
+    )
     let instance = FlutterMidiProPlugin()
     registrar.addMethodCallDelegate(instance, channel: channel)
   }
